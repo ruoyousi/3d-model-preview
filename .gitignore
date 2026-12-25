@@ -1,0 +1,11 @@
+# 3D 模型文件不入库（来源/许可不可追溯）
+#
+# 3d-models/ 下的 .glb 均无 copyright / license 元数据，来源无法确认，
+# 公开分发存在版权风险，故不纳入版本控制。如需运行，请放入自有或已获授权的模型文件。
+3d-models/*.glb
+
+# OS / 编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

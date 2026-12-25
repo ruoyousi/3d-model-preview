@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>玩具马 3D 模型 - 预览克隆</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #0e0f12; color: #e8e9ec; overflow: hidden; }
+
+  .app { display: flex; height: 100vh; }
+
+  /* ---------- 左侧视口 ---------- */
+  .viewport { flex: 1; position: relative; background: radial-gradient(ellipse 90% 80% at 45% 42%, #3a3b40 0%, #242528 45%, #131417 100%); overflow: hidden; }
+  .viewport canvas { display: block; }
+
+  .loading {
+    position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px;
+    align-items: center; justify-content: center; color: #8b8d94; font-size: 15px;
+    transition: opacity .5s; z-index: 2; pointer-events: none; background: transparent;
+  }
+  .loading.hide { opacity: 0; pointer-events: none; }
+  .loading .empty-sub { font-size: 12px; color: #6d6f77; }
+  .loading .empty-ico { opacity: .5; margin-bottom: 4px; }
+
+  /* 打开模型按钮 */
+  .open-btn {
+    position: absolute; top: 16px; left: 16px; z-index: 3;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 16px; border-radius: 999px;
+    background: rgba(24,25,29,.88); border: 1px solid #34353b; color: #cfd1d6;
+    font-size: 13px; cursor: pointer; backdrop-filter: blur(8px); transition: background .15s;
+    user-select: none;
+  }
+  .open-btn:hover { background: rgba(58,59,66,.95); }
+  .open-btn .ico { font-size: 14px; }
+
+  /* 拖拽遮罩 */
+  .drop-mask {
+    position: absolute; inset: 12px; z-index: 10; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(10,11,14,.72); border: 2px dashed #7aa2ff; border-radius: 14px;
+    color: #cfd1d6; font-size: 16px; pointer-events: none;
+  }
+  .drop-mask.show { display: flex; }
+
+  /* 轻提示 */
+  .toast {
+    position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 6;
+    padding: 9px 18px; border-radius: 999px; background: rgba(40,41,48,.95); border: 1px solid #4a4c55;
+    color: #e8e9ec; font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none;
+    backdrop-filter: blur(6px); white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+  .toast.err { border-color: #ff4d4f; color: #ffb3b3; }
+
+  /* X-Y-Z 视角切换器 */
+  .view-gizmo {
+    position: absolute; top: 16px; right: 16px; z-index: 3;
+    width: 72px; height: 72px; border-radius: 18px;
+    background: rgba(20,21,25,.78); border: 1px solid #303138;
+    backdrop-filter: blur(6px); cursor: pointer;
+  }
+  .view-gizmo svg { display: block; width: 100%; height: 100%; }
+  .view-gizmo .axis-label { font-size: 9px; font-weight: 700; pointer-events: none; user-select: none; }
+  .view-gizmo .hit { cursor: pointer; }
+
+  .tool-btns { position: absolute; top: 100px; right: 16px; display: flex; flex-direction: column; gap: 10px; z-index: 3; }
+  .tbtn {
+    width: 34px; height: 34px; border-radius: 50%; background: rgba(30,31,36,.85); border: 1px solid #3a3b42;
+    color: #cfd1d6; font-size: 15px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+    backdrop-filter: blur(6px); transition: background .15s;
+  }
+  .tbtn:hover { background: rgba(58,59,66,.95); }
+
+  /* ---------- 底部渲染模式工具条 ---------- */
+  .bottom-bar {
+    position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 4px; padding: 6px 10px;
+    background: rgba(24,25,29,.9); border: 1px solid #34353b; border-radius: 999px;
+    backdrop-filter: blur(8px); z-index: 4; box-shadow: 0 6px 24px rgba(0,0,0,.4);
+    max-width: calc(100% - 32px); overflow-x: auto; scrollbar-width: none;
+  }
+  .bottom-bar::-webkit-scrollbar { display: none; }
+  .mbtn {
+    padding: 7px 13px; border-radius: 999px; border: 1px solid transparent;
+    background: transparent; color: #cfd1d6; font-size: 12.5px; font-family: inherit;
+    cursor: pointer; white-space: nowrap; transition: background .15s, color .15s;
+  }
+  .mbtn:hover { background: rgba(255,255,255,.09); }
+  .mbtn.active { background: #3b6ce7; color: #fff; }
+  .mbtn .caret { font-size: 10px; color: #8b8d94; margin-left: 3px; }
+  .mbtn.active .caret { color: #dbe4ff; }
+  .icon-btn { display: flex; align-items: center; justify-content: center; padding: 6px 10px; }
+  .icon-btn svg { display: block; color: #cfd1d6; }
+  .icon-btn.active svg { color: #fff; }
+  .divider { width: 1px; height: 18px; background: #3c3d44; margin: 0 4px; flex-shrink: 0; }
+
+  /* 显示设置弹层 */
+  .display-pop {
+    position: absolute; bottom: 78px; z-index: 5; display: none; width: 340px;
+    background: rgba(24,25,29,.97); border: 1px solid #3c3d44; border-radius: 14px;
+    padding: 14px 16px; backdrop-filter: blur(8px); box-shadow: 0 8px 28px rgba(0,0,0,.45);
+  }
+  .display-pop.show { display: block; }
+  .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .pop-title { font-size: 13.5px; font-weight: 600; color: #e8e9ec; }
+  .pop-close { background: none; border: none; color: #8b8d94; font-size: 15px; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+  .pop-close:hover { color: #fff; background: rgba(255,255,255,.08); }
+  .pop-label { font-size: 12px; color: #8b8d94; margin: 12px 0 8px; }
+  .pop-opts { display: flex; gap: 10px; }
+  .popt {
+    flex: 1; padding: 9px 0; border-radius: 10px; border: 1px solid #3c3d44;
+    background: #23242a; color: #cfd1d6; font-size: 12.5px; font-family: inherit;
+    cursor: pointer; transition: border-color .15s, background .15s, color .15s;
+  }
+  .popt:hover { background: #2a2b32; }
+  .popt.active { background: #262b4f; border-color: #5b6ee1; color: #fff; }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 0; }
+  .switch-row .plabel { font-size: 12px; color: #8b8d94; }
+  .switch { position: relative; width: 40px; height: 22px; display: inline-block; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .sw-btn { position: absolute; inset: 0; background: #3a3b42; border-radius: 999px; transition: .2s; cursor: pointer; }
+  .sw-btn::before { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: .2s; }
+  .switch input:checked + .sw-btn { background: #5b3df5; }
+  .switch input:checked + .sw-btn::before { transform: translateX(18px); }
+  .range-row { display: flex; align-items: center; gap: 10px; margin: 6px 0 2px; }
+  .range-row input[type=range] { flex: 1; accent-color: #5b3df5; cursor: pointer; }
+  .range-row input[type=range]:disabled { cursor: default; }
+  .num-box {
+    width: 64px; padding: 6px 8px; background: #23242a; border: 1px solid #3c3d44;
+    border-radius: 8px; color: #e8e9ec; font-size: 12.5px; text-align: center; font-family: inherit;
+  }
+  .num-box:focus { outline: none; border-color: #5b6ee1; }
+  .range-row.disabled { opacity: .4; pointer-events: none; }
+
+  .hint {
+    position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+    color: #6d6f77; font-size: 11px; z-index: 2; user-select: none;
+  }
+  .ai-tag { position: absolute; bottom: 10px; left: 14px; color: #6d6f77; font-size: 11px; z-index: 2; }
+
+  /* ---------- 右侧信息栏 ---------- */
+  .sidebar {
+    width: 250px; background: #17181c; border-left: 1px solid #26272c;
+    display: flex; flex-direction: column; overflow-y: auto; flex-shrink: 0;
+  }
+  .side-header { display: none; }
+  .avatar {
+    width: 38px; height: 38px; border-radius: 50%; background: #2b2c33; color: #e8e9ec;
+    display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; flex-shrink: 0;
+  }
+
+  .section { padding: 6px 18px 14px; border-top: 1px solid #222329; }
+  .section .label { font-size: 12px; color: #8b8d94; margin: 10px 0 8px; }
+  .section h1 { font-size: 18px; font-weight: 600; line-height: 1.35; word-break: break-all; }
+
+  details.info summary {
+    list-style: none; cursor: pointer; font-size: 13px; color: #cfd1d6; font-weight: 600;
+    display: flex; align-items: center; justify-content: space-between; padding: 14px 0 4px;
+  }
+  details.info summary::-webkit-details-marker { display: none; }
+  details.info summary .arrow { color: #8b8d94; transition: transform .2s; }
+  details.info[open] summary .arrow { transform: rotate(180deg); }
+  .info-rows { padding: 8px 0 4px; }
+  .info-row { display: flex; justify-content: space-between; font-size: 12px; padding: 7px 0; border-bottom: 1px solid #222329; }
+  .info-row:last-child { border-bottom: none; }
+  .info-row .ik { color: #8b8d94; }
+  .info-row .iv { color: #cfd1d6; font-variant-numeric: tabular-nums; text-align: right; word-break: break-all; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/": "./lib/"
+  }
+}
+</script>
+</head>
+<body>
+<div class="app">
+  <div class="viewport" id="viewport">
+    <div class="loading" id="loading">
+      <svg class="empty-ico" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#7a7d88" stroke-width="1.4" stroke-linejoin="round">
+        <path d="M12 2 L21 7 V17 L12 22 L3 17 V7 Z"/>
+        <path d="M3 7 L12 12 L21 7"/>
+        <path d="M12 12 V22"/>
+      </svg>
+      <div>尚未装载模型</div>
+      <div class="empty-sub">点左上角「打开模型...」或直接把 .glb / .gltf / .obj 文件拖进来</div>
+    </div>
+
+    <div class="open-btn" id="btn-open" title="选择本地模型文件（也支持直接拖进来）">
+      <span class="ico">📂</span> 打开模型...
+    </div>
+    <input type="file" id="file-input" accept=".glb,.gltf,.obj,.mtl,.png,.jpg,.jpeg,.webp,.bmp" multiple style="display:none">
+    <div class="drop-mask" id="drop-mask">松开以载入模型（obj 可连同 .mtl 和贴图一起拖入）</div>
+    <div class="toast" id="toast"></div>
+
+    <!-- X-Y-Z 视角切换器 -->
+    <div class="view-gizmo" id="gizmo" title="点击坐标轴切换视角">
+      <svg id="gizmo-svg" viewBox="0 0 72 72"></svg>
+    </div>
+
+    <div class="tool-btns">
+      <div class="tbtn" id="btn-mode" title="切换底色">◐</div>
+      <div class="tbtn" id="btn-auto" title="自动旋转">⟳</div>
+    </div>
+
+    <div class="bottom-bar" id="bar">
+      <button class="mbtn icon-btn" id="btn-wire" title="线框模式">
+        <svg width="17" height="17" viewBox="0 0 17 17">
+          <g fill="none" stroke="currentColor" stroke-width="1.1">
+            <circle cx="8.5" cy="8.5" r="7"/>
+            <ellipse cx="8.5" cy="8.5" rx="7" ry="2.8"/>
+            <ellipse cx="8.5" cy="8.5" rx="2.8" ry="7"/>
+            <line x1="1.5" y1="8.5" x2="15.5" y2="8.5"/>
+          </g>
+        </svg>
+      </button>
+      <div class="divider"></div>
+      <button class="mbtn active" data-mode="texture">贴图视图</button>
+      <button class="mbtn" data-mode="clay">白模视图</button>
+      <button class="mbtn" data-mode="normal">法线</button>
+      <div class="divider"></div>
+      <button class="mbtn" id="btn-display">显示设置<span class="caret">▾</span></button>
+      <div class="divider"></div>
+      <button class="mbtn" data-mode="unlit">无光照</button>
+      <button class="mbtn" data-mode="toon">卡通风格</button>
+      <button class="mbtn" data-mode="sketch">素描风格</button>
+      <button class="mbtn" data-mode="holo">全息风格</button>
+    </div>
+
+    <div class="display-pop" id="display-pop">
+      <div class="pop-head">
+        <span class="pop-title">显示设置</span>
+        <button class="pop-close" id="pop-close" title="关闭">✕</button>
+      </div>
+      <div class="pop-label">着色</div>
+      <div class="pop-opts">
+        <button class="popt" data-shade="flat">平直</button>
+        <button class="popt active" data-shade="smooth">平滑</button>
+      </div>
+      <div class="switch-row">
+        <span class="plabel">PBR</span>
+        <label class="switch">
+          <input type="checkbox" id="pbr-toggle" checked>
+          <span class="sw-btn"></span>
+        </label>
+      </div>
+      <div class="pop-label">金属度</div>
+      <div class="range-row" id="row-metal">
+        <input type="range" id="rng-metal" min="0" max="1" step="0.01" value="0">
+        <input type="number" class="num-box" id="num-metal" min="0" max="1" step="0.01" value="0">
+      </div>
+      <div class="pop-label">粗糙度</div>
+      <div class="range-row" id="row-rough">
+        <input type="range" id="rng-rough" min="0" max="1" step="0.01" value="1">
+        <input type="number" class="num-box" id="num-rough" min="0" max="1" step="0.01" value="1">
+      </div>
+    </div>
+
+    <div class="hint">拖拽旋转 · 滚轮缩放 · 右键平移</div>
+    <div class="ai-tag">内容由AI生成</div>
+  </div>
+
+  <div class="sidebar">
+    <div class="section" style="border-top:none">
+      <div class="label">模型名称</div>
+      <h1 id="model-name">玩具马 3D 模型</h1>
+    </div>
+
+    <div class="section">
+      <details class="info" open>
+        <summary>模型信息 <span class="arrow">⌄</span></summary>
+        <div class="info-rows">
+          <div class="info-row"><span class="ik">面数</span><span class="iv" id="in-tri">--</span></div>
+          <div class="info-row"><span class="ik">顶点数</span><span class="iv" id="in-vert">--</span></div>
+          <div class="info-row"><span class="ik">材质数</span><span class="iv" id="in-mat">--</span></div>
+          <div class="info-row"><span class="ik">格式</span><span class="iv" id="in-fmt">GLB</span></div>
+          <div class="info-row"><span class="ik">创建时间</span><span class="iv" id="in-time">02-09 14:35</span></div>
+        </div>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const viewport = document.getElementById('viewport');
+
+// ---------- 渲染器 / 场景 ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+viewport.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+
+// 柔和的摄影棚布光
+scene.add(new THREE.HemisphereLight(0xbfc3cc, 0x1a1b1f, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 6, 5); scene.add(key);
+const fill = new THREE.DirectionalLight(0xdfe6f0, 0.8); fill.position.set(-5, 2, 3); scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 1.0); rim.position.set(0, 3, -6); scene.add(rim);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.autoRotateSpeed = 2.0;
+camera.position.set(2.8, 1.4, 3.6);
+controls.target.set(0, 0.2, 0);
+controls.update();
+
+function resize() {
+  const w = viewport.clientWidth, h = viewport.clientHeight;
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+addEventListener('resize', resize); resize();
+
+// ---------- X-Y-Z 视角切换器 ----------
+const AXES = [
+  { name: 'X', dir: new THREE.Vector3(1, 0, 0),  color: '#ef4444', label: '#fff' },
+  { name: 'Y', dir: new THREE.Vector3(0, 1, 0),  color: '#b8d43a', label: '#2a2e10' },
+  { name: 'Z', dir: new THREE.Vector3(0, 0, 1),  color: '#3b82f6', label: '#fff' },
+];
+const GIZMO_C = 36, GIZMO_R = 26;
+const gizmoSvg = document.getElementById('gizmo-svg');
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function svgEl(tag, attrs = {}) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+// 轴线（始终在最底层，圆点/标签按深度排序盖在上面）
+const axisLines = {};
+for (const a of AXES) {
+  const line = svgEl('line', { x1: GIZMO_C, y1: GIZMO_C, stroke: a.color, 'stroke-width': 3, 'stroke-linecap': 'round' });
+  gizmoSvg.appendChild(line);
+  axisLines[a.name] = line;
+}
+
+// 正向标签圆 + 负向小圆点
+const gizmoItems = [];
+for (const a of AXES) {
+  const g = svgEl('g', { class: 'hit' });
+  const c = svgEl('circle', { r: 9, fill: a.color });
+  const t = svgEl('text', {
+    x: GIZMO_C, y: GIZMO_C + 3.2, 'text-anchor': 'middle',
+    class: 'axis-label', fill: a.label,
+  });
+  t.textContent = a.name;
+  g.appendChild(c); g.appendChild(t);
+  g.addEventListener('click', () => snapView(a.dir, 1));
+  gizmoSvg.appendChild(g);
+  gizmoItems.push({ el: g, circle: c, axis: a, sign: 1 });
+
+  const ng = svgEl('g', { class: 'hit' });
+  const nc = svgEl('circle', { r: 4.5, fill: a.color, 'fill-opacity': 0.35 });
+  ng.appendChild(nc);
+  ng.addEventListener('click', () => snapView(a.dir, -1));
+  gizmoSvg.appendChild(ng);
+  gizmoItems.push({ el: ng, circle: nc, axis: a, sign: -1 });
+}
+
+function updateGizmo() {
+  // 世界轴方向变换到相机空间：z>0 表示指向观察者
+  const q = camera.quaternion.clone().invert();
+  const items = gizmoItems.map(it => {
+    const v = it.axis.dir.clone().multiplyScalar(it.sign).applyQuaternion(q);
+    return { it, x: GIZMO_C + v.x * GIZMO_R, y: GIZMO_C - v.y * GIZMO_R, z: v.z };
+  });
+  items.sort((a, b) => a.z - b.z); // 远的先画
+  for (const { it, x, y, z } of items) {
+    const circle = it.el.querySelector('circle');
+    circle.setAttribute('cx', x);
+    circle.setAttribute('cy', y);
+    // 轴名文字跟随圆点移动（y+3.2 为垂直居中补偿）
+    const label = it.el.querySelector('text');
+    if (label) {
+      label.setAttribute('x', x);
+      label.setAttribute('y', y + 3.2);
+    }
+    it.el.setAttribute('opacity', z > 0 ? 1 : 0.45);
+    if (it.sign === 1) {
+      const line = axisLines[it.axis.name];
+      line.setAttribute('x2', x);
+      line.setAttribute('y2', y);
+      line.setAttribute('opacity', z > 0 ? 0.95 : 0.4);
+    }
+  }
+}
+
+// ---------- 相机视角动画 ----------
+let camAnim = null;
+function snapView(dir, sign) {
+  const d = dir.clone().multiplyScalar(sign);
+  // ±Y 俯仰视角加一点偏移，避免万向节退化
+  if (Math.abs(d.y) > 0.999) d.add(new THREE.Vector3(0, 0, 0.0001)).normalize();
+  const dist = camera.position.distanceTo(controls.target);
+  const to = controls.target.clone().add(d.multiplyScalar(dist));
+  camAnim = { from: camera.position.clone(), to, t: 0 };
+}
+
+// ---------- 各渲染模式的共享材质 ----------
+// 卡通渐变（4 级色阶）
+const toonGrad = new THREE.DataTexture(new Uint8Array([90, 145, 200, 255]), 4, 1, THREE.RedFormat);
+toonGrad.minFilter = toonGrad.magFilter = THREE.NearestFilter;
+toonGrad.needsUpdate = true;
+
+// 全息：菲涅尔边缘发光 + 扫描线
+const holoMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0x35e0ff) } },
+  vertexShader: `
+    varying vec3 vNormal; varying vec3 vViewDir; varying vec3 vWorld;
+    void main(){
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorld = wp.xyz;
+      vNormal = normalize(mat3(modelMatrix) * normal);
+      vViewDir = normalize(cameraPosition - wp.xyz);
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader: `
+    uniform float uTime; uniform vec3 uColor;
+    varying vec3 vNormal; varying vec3 vViewDir; varying vec3 vWorld;
+    void main(){
+      float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 1.6);
+      float scan = 0.5 + 0.5 * sin(vWorld.y * 60.0 + uTime * 2.0);
+      vec3 col = uColor * (0.22 + fres * 1.15) + vec3(0.9) * fres * 0.35;
+      float alpha = 0.16 + fres * 0.72 + scan * 0.08 * fres;
+      gl_FragColor = vec4(col, alpha);
+    }`,
+  transparent: true, side: THREE.DoubleSide, depthWrite: false,
+});
+
+const MODE_MATS = {
+  clay:   () => new THREE.MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.85, metalness: 0.05 }),
+  normal: () => new THREE.MeshNormalMaterial(),
+  unlit:  () => new THREE.MeshBasicMaterial({ color: 0xf2efe8 }),
+  toon:   () => new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonGrad }),
+  sketch: () => new THREE.MeshStandardMaterial({ color: 0xf7f5f0, roughness: 0.95, metalness: 0 }),
+  holo:   () => holoMat,
+};
+const shared = {};  // 模式名 -> 共享材质实例
+
+let flatShading = false;
+let mode = 'texture';
+
+function getModeMat(m) {
+  if (m === 'texture') return null;
+  if (!shared[m]) shared[m] = MODE_MATS[m]();
+  return shared[m];
+}
+
+// ---------- 轻提示 ----------
+let toastTimer = null;
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.toggle('err', isErr);
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// ---------- 模型装载（URL / 本地文件统一入口） ----------
+let currentModel = null;
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder); // 支持 meshopt 压缩的 glb
+
+function disposeCurrent() {
+  if (!currentModel) return;
+  currentModel.traverse(o => {
+    if (o.isMesh) {
+      o.geometry.dispose();
+      const orig = o.userData.orig;
+      const ml = Array.isArray(orig) ? orig : [orig];
+      ml.forEach(m => m && m.dispose());
+      if (o.userData.edges) {
+        o.userData.edges.geometry.dispose();
+        o.userData.edges.material.dispose();
+      }
+      if (o.userData.wire) {
+        o.userData.wire.geometry.dispose();
+        o.userData.wire.material.dispose();
+      }
+    }
+  });
+  scene.remove(currentModel);
+  currentModel = null;
+}
+
+function fmtCount(n) {
+  return n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(Math.round(n));
+}
+function setText(id, v) { document.getElementById(id).textContent = v; }
+function nowStr() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// 素描模式的描边（按需创建，跟随网格变换）
+function ensureEdges(mesh) {
+  if (mesh.userData.edges) return mesh.userData.edges;
+  const eg = new THREE.EdgesGeometry(mesh.geometry, 28);
+  const line = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x3a3a3a }));
+  mesh.add(line);
+  mesh.userData.edges = line;
+  return line;
+}
+
+// 线框模式：三角线框叠加在当前渲染上（不改填充）
+function ensureWire(mesh) {
+  if (mesh.userData.wire) return mesh.userData.wire;
+  const line = new THREE.LineSegments(
+    new THREE.WireframeGeometry(mesh.geometry),
+    new THREE.LineBasicMaterial({
+      color: 0x1c1c1c, transparent: true, opacity: 0.85,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,  // 线略前移，避免和填充面打架
+    })
+  );
+  mesh.add(line);
+  mesh.userData.wire = line;
+  return line;
+}
+
+let wireOn = false;
+function applyWireOverlay() {
+  if (!currentModel) return;
+  currentModel.traverse(o => {
+    if (!o.isMesh) return;
+    if (wireOn) ensureWire(o).visible = true;
+    else if (o.userData.wire) o.userData.wire.visible = false;
+  });
+}
+
+// 把当前着色方式（平直/平滑）套到某个材质上
+function applyShading(mat) {
+  if (mat && 'flatShading' in mat && mat.isShaderMaterial !== true) {
+    mat.flatShading = flatShading;
+    mat.needsUpdate = true;
+  }
+}
+
+function applyMode() {
+  if (!currentModel) return;
+  const mat = getModeMat(mode);
+  currentModel.traverse(o => {
+    if (!o.isMesh) return;
+    o.material = mat || o.userData.orig;
+    applyShading(o.material);
+    if (o.userData.edges) o.userData.edges.visible = (mode === 'sketch');
+    if (mode === 'sketch') ensureEdges(o);
+  });
+  applyPBR();  // 渲染模式切换后重新套用金属度/粗糙度设置
+  applyWireOverlay();  // 线框开关状态跨模式保持
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.mbtn[data-mode]').forEach(b =>
+    b.classList.toggle('active', b.dataset.mode === m));
+  applyMode();
+}
+
+function setShading(flat) {
+  flatShading = flat;
+  document.querySelectorAll('.popt').forEach(b =>
+    b.classList.toggle('active', (b.dataset.shade === 'flat') === flat));
+  applyMode();
+}
+
+function setupModel(gltfScene, meta = {}) {
+  disposeCurrent();
+  const model = gltfScene;
+
+  // 居中 + 归一化尺寸
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const scale = 2.2 / maxDim;
+  model.scale.setScalar(scale);
+  model.position.sub(center.multiplyScalar(scale));
+
+  // 记录原始材质，供贴图视图还原
+  model.traverse(o => { if (o.isMesh && !o.userData.orig) o.userData.orig = o.material; });
+
+  // 统计：面 / 点 / 材质数（只进侧栏模型信息）
+  let tri = 0, vert = 0; const mats = new Set();
+  model.traverse(o => {
+    if (o.isMesh) {
+      const g = o.geometry;
+      tri += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      vert += g.attributes.position.count;
+      const mlist = Array.isArray(o.material) ? o.material : [o.material];
+      mlist.forEach(m => mats.add(m.uuid));
+    }
+  });
+  setText('in-tri', Math.round(tri).toLocaleString());
+  setText('in-vert', Math.round(vert).toLocaleString());
+  setText('in-mat', String(mats.size));
+  setText('in-fmt', meta.format || 'GLB');
+  setText('in-time', meta.time || nowStr());
+  if (meta.name) {
+    setText('model-name', meta.name);
+  }
+
+  currentModel = model;
+  scene.add(model);
+  applyMode();  // 套用当前选中的渲染模式
+
+  // 相机重新对准
+  camera.position.set(2.8, 1.4, 3.6);
+  controls.target.set(0, 0.2, 0);
+  controls.update();
+}
+
+function hideLoading() { document.getElementById('loading').classList.add('hide'); }
+
+// ---------- 工具栏事件 ----------
+document.querySelectorAll('.mbtn[data-mode]').forEach(b =>
+  b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+const displayPop = document.getElementById('display-pop');
+const btnDisplay = document.getElementById('btn-display');
+btnDisplay.addEventListener('click', e => {
+  e.stopPropagation();
+  const btn = btnDisplay.getBoundingClientRect();
+  displayPop.style.left = (btn.left + btn.width / 2 - 72) + 'px';
+  displayPop.classList.toggle('show');
+});
+document.addEventListener('click', e => {
+  if (!displayPop.contains(e.target)) displayPop.classList.remove('show');
+});
+document.querySelectorAll('.popt').forEach(b =>
+  b.addEventListener('click', () => { setShading(b.dataset.shade === 'flat'); }));
+
+// PBR / 金属度 / 粗糙度
+let pbrOn = true, metalVal = 0, roughVal = 1;
+function applyPBR() {
+  if (!currentModel) return;
+  currentModel.traverse(o => {
+    if (!o.isMesh) return;
+    const ml = Array.isArray(o.material) ? o.material : [o.material];
+    ml.forEach(m => {
+      if (!('metalness' in m && 'roughness' in m)) return;
+      if (m.userData.origMetal === undefined) {
+        m.userData.origMetal = m.metalness;
+        m.userData.origRough = m.roughness;
+      }
+      if (pbrOn) { m.metalness = metalVal; m.roughness = roughVal; }
+      else { m.metalness = m.userData.origMetal; m.roughness = m.userData.origRough; }
+    });
+  });
+}
+
+const pbrToggle = document.getElementById('pbr-toggle');
+pbrToggle.addEventListener('change', () => {
+  pbrOn = pbrToggle.checked;
+  document.getElementById('row-metal').classList.toggle('disabled', !pbrOn);
+  document.getElementById('row-rough').classList.toggle('disabled', !pbrOn);
+  applyPBR();
+});
+
+function bindPair(rngId, numId, setter) {
+  const rng = document.getElementById(rngId), num = document.getElementById(numId);
+  rng.addEventListener('input', () => { num.value = rng.value; setter(parseFloat(rng.value)); });
+  num.addEventListener('change', () => {
+    let v = parseFloat(num.value);
+    if (isNaN(v)) v = 0;
+    v = Math.min(1, Math.max(0, v));
+    num.value = v; rng.value = v; setter(v);
+  });
+}
+bindPair('rng-metal', 'num-metal', v => { metalVal = v; applyPBR(); });
+bindPair('rng-rough', 'num-rough', v => { roughVal = v; applyPBR(); });
+document.getElementById('pop-close').addEventListener('click', () =>
+  displayPop.classList.remove('show'));
+
+document.getElementById('btn-wire').addEventListener('click', () => {
+  wireOn = !wireOn;
+  document.getElementById('btn-wire').classList.toggle('active', wireOn);
+  applyWireOverlay();
+});
+
+let dark = false;
+document.getElementById('btn-mode').addEventListener('click', () => {
+  dark = !dark;
+  viewport.style.background = dark
+    ? 'radial-gradient(ellipse 90% 80% at 45% 42%, #e8e9ec 0%, #d4d5d9 45%, #b9bac0 100%)'
+    : 'radial-gradient(ellipse 90% 80% at 45% 42%, #3a3b40 0%, #242528 45%, #131417 100%)';
+});
+document.getElementById('btn-auto').addEventListener('click', () => {
+  controls.autoRotate = !controls.autoRotate;
+});
+
+// ---------- 本地文件：对话框 + 拖拽（glb/gltf 单文件；obj 可连同 .mtl + 贴图批量选择/拖入） ----------
+const fileInput = document.getElementById('file-input');
+document.getElementById('btn-open').addEventListener('click', () => fileInput.click());
+
+fileInput.addEventListener('change', () => {
+  if (fileInput.files && fileInput.files.length) loadLocalFiles([...fileInput.files]);
+  fileInput.value = ''; // 允许重复选择同一批文件
+});
+
+const dropMask = document.getElementById('drop-mask');
+viewport.addEventListener('dragover', e => { e.preventDefault(); dropMask.classList.add('show'); });
+viewport.addEventListener('dragleave', e => { if (e.target === viewport) dropMask.classList.remove('show'); });
+viewport.addEventListener('drop', e => {
+  e.preventDefault();
+  dropMask.classList.remove('show');
+  if (e.dataTransfer.files && e.dataTransfer.files.length) loadLocalFiles([...e.dataTransfer.files]);
+});
+
+// OBJ 资源映射：mtl/贴图里写的是相对路径，浏览器拿不到「旁边」的文件，
+// 这里用 LoadingManager 按文件名把相对路径映射到用户选择的本地文件
+const objResources = new Map();  // 小写文件名 -> File
+const objManager = new THREE.LoadingManager();
+objManager.setURLModifier(url => {
+  const name = decodeURIComponent(url.replace(/^.*[\\/]/, '').split('?')[0]).toLowerCase();
+  const f = objResources.get(name);
+  return f ? URL.createObjectURL(f) : url;
+});
+
+function loadLocalFiles(files) {
+  const obj = files.find(f => /\.obj$/i.test(f.name));
+  if (obj) return loadObjSet(files, obj);
+  const glb = files.find(f => /\.(glb|gltf)$/i.test(f.name));
+  if (glb) return loadLocalFile(glb);
+  toast('仅支持 .glb / .gltf / .obj（obj 可连同 .mtl 和贴图一起选）', true);
+}
+
+async function loadObjSet(files, objFile) {
+  objResources.clear();
+  files.forEach(f => objResources.set(f.name.toLowerCase(), f));
+  toast('正在载入：' + objFile.name);
+  try {
+    const objLoader = new OBJLoader(objManager);
+    const mtlFile = files.find(f => /\.mtl$/i.test(f.name));
+    if (mtlFile) {
+      const mtl = new MTLLoader(objManager).parse(await mtlFile.text(), '');
+      mtl.preload();
+      objLoader.setMaterials(mtl);
+    }
+    const group = objLoader.parse(await objFile.text());
+    // OBJ 缺法线时补算，保证光照与法线视图正常
+    group.traverse(o => {
+      if (o.isMesh && !o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+    });
+    setupModel(group, {
+      name: objFile.name.replace(/\.obj$/i, ''),
+      format: 'OBJ',
+      time: nowStr(),
+    });
+    toast('载入完成：' + objFile.name + (mtlFile ? '' : '（未选 .mtl，已用默认白模）'));
+    hideLoading();
+  } catch (err) {
+    console.error(err);
+    toast('OBJ 载入失败，请检查文件', true);
+  }
+}
+
+function loadLocalFile(file) {
+  const name = file.name;
+  toast('正在载入：' + name);
+  file.arrayBuffer().then(buf => {
+    loader.parse(buf, '', gltf => {
+      setupModel(gltf.scene, {
+        name: name.replace(/\.(glb|gltf)$/i, ''),
+        format: name.split('.').pop().toUpperCase(),
+        time: nowStr(),
+      });
+      toast('载入完成：' + name);
+      hideLoading();
+    }, err => {
+      console.error(err);
+      toast('载入失败，请换一个模型文件试试', true);
+    });
+  }).catch(err => {
+    console.error(err);
+    toast('读取文件失败', true);
+  });
+}
+
+// ---------- 启动为空状态：不自动装载模型，等用户打开或拖入 ----------
+
+// ---------- 渲染循环 ----------
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  holoMat.uniforms.uTime.value = clock.getElapsedTime();
+
+  // 视角切换动画进行中：直接插值相机位置
+  if (camAnim) {
+    camAnim.t += dt / 0.45;
+    const t = Math.min(camAnim.t, 1);
+    const k = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    camera.position.lerpVectors(camAnim.from, camAnim.to, k);
+    camera.lookAt(controls.target);
+    if (t >= 1) { camAnim = null; controls.update(); }
+  } else {
+    controls.update();
+  }
+
+  updateGizmo();
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
