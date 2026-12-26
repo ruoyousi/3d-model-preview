@@ -9,3 +9,6 @@
 Thumbs.db
 .idea/
 .vscode/
+
+# 部署暂存目录（部署脚本按 git 跟踪文件重新生成）
+dist/
